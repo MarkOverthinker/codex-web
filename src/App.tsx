@@ -3485,20 +3485,42 @@ const MessageList = memo(function MessageList({ messages, detail, hasMore, loadi
   </div>;
 });
 
-function CompletedReasoningPanel({ steps, durationSeconds }: { steps: ReasoningStep[]; durationSeconds: number | null }) {
+function MarkdownDetails({ className, summary, bodyClassName, content, visible = true }: {
+  className: string;
+  summary: React.ReactNode;
+  bodyClassName: string;
+  content: string;
+  visible?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  return <details className={className} onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <summary>{summary}</summary>
+    {open && visible && <ProgressMarkdown className={bodyClassName} content={content} />}
+  </details>;
+}
+
+const ProgressMarkdown = memo(function ProgressMarkdown({ className, content }: { className: string; content: string }) {
+  return <div className={className}><ReactMarkdown {...markdownPlugins}>{normalizeMathDelimiters(content)}</ReactMarkdown></div>;
+});
+
+const CompletedReasoningPanel = memo(function CompletedReasoningPanel({ steps, durationSeconds }: { steps: ReasoningStep[]; durationSeconds: number | null }) {
+  const [open, setOpen] = useState(false);
   if (steps.length === 0) return null;
   return <article className="message assistant reasoning-completed">
     <div className="message-avatar"><Brain size={15} /></div>
     <div className="message-body">
-      <details className="reasoning-panel">
+      <details className="reasoning-panel" onToggle={(event) => setOpen(event.currentTarget.open)}>
         <summary><span className="reasoning-panel-title"><Brain size={14} />思考过程</span><span className="reasoning-panel-meta">{steps.length} 个步骤</span><ChevronDown size={14} /></summary>
         <ol className="reasoning-steps">
           {steps.map((step, index) => (
             <li key={step.id ?? `${step.title ?? index}-${index}`}>
-              <details className={`reasoning-step${step.id?.startsWith("approval:") ? " approval-reasoning-step" : ""}`}>
-                <summary><span className="reasoning-step-index">{index + 1}</span><span className="reasoning-step-title">{step.title || "思考步骤"}</span><ChevronDown size={13} /></summary>
-                <div className="markdown reasoning-step-detail"><ReactMarkdown {...markdownPlugins}>{normalizeMathDelimiters(step.detail || step.title || "")}</ReactMarkdown></div>
-              </details>
+              <MarkdownDetails
+                className={`reasoning-step${step.id?.startsWith("approval:") ? " approval-reasoning-step" : ""}`}
+                summary={<><span className="reasoning-step-index">{index + 1}</span><span className="reasoning-step-title">{step.title || "思考步骤"}</span><ChevronDown size={13} /></>}
+                bodyClassName="markdown reasoning-step-detail"
+                content={step.detail || step.title || ""}
+                visible={open}
+              />
             </li>
           ))}
         </ol>
@@ -3506,7 +3528,7 @@ function CompletedReasoningPanel({ steps, durationSeconds }: { steps: ReasoningS
       {durationSeconds != null && <div className="reasoning-duration"><Timer size={13} />总用时 {formatElapsed(durationSeconds)}</div>}
     </div>
   </article>;
-}
+});
 function formatContextTokens(value: number): string {
   return new Intl.NumberFormat("zh-CN", { notation: "compact", maximumFractionDigits: 2 }).format(value);
 }
@@ -3674,19 +3696,30 @@ const Chat = memo(function Chat({ detail, reasoningSteps, taskDurationSeconds, s
   </section>;
 });
 
-function useElapsedTimer(startedAt: string | null): number {
+function ProcessTimer({ startedAt }: { startedAt: string }) {
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   useEffect(() => {
-    if (!startedAt) return;
-    const update = () => {
-      const start = new Date(startedAt).getTime();
-      setElapsedSeconds(Number.isFinite(start) ? Math.max(0, Math.floor((Date.now() - start) / 1000)) : 0);
+    const start = Date.parse(startedAt);
+    if (!Number.isFinite(start)) {
+      setElapsedSeconds(0);
+      return;
+    }
+    let timer: number | undefined;
+    const update = () => setElapsedSeconds(Math.max(0, Math.floor((Date.now() - start) / 1000)));
+    const sync = () => {
+      window.clearInterval(timer);
+      if (document.hidden) return;
+      update();
+      timer = window.setInterval(update, 1000);
     };
-    update();
-    const timer = window.setInterval(update, 1000);
-    return () => window.clearInterval(timer);
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      document.removeEventListener("visibilitychange", sync);
+      window.clearInterval(timer);
+    };
   }, [startedAt]);
-  return elapsedSeconds;
+  return <div className="process-timer-row"><Timer size={13} />已用时 {formatElapsed(elapsedSeconds)}</div>;
 }
 
 function ProcessPanel({ activities, startedAt: jobStartedAt, activeJobId, onSkipQueue, skipQueueBusy }: {
@@ -3706,7 +3739,6 @@ function ProcessPanel({ activities, startedAt: jobStartedAt, activeJobId, onSkip
   const startedAt = jobStartedAt
     ?? activities.find((activity) => (activity.kind === "status" || activity.type === "status") && activity.status === "running")?.created_at
     ?? null;
-  const elapsedSeconds = useElapsedTimer(startedAt);
 
   return <div className="activity-card" role="status" aria-live="polite">
     <div className="activity-title"><LoaderCircle className="spin" size={17} /><strong>{queued ? "正在排队" : retrying ? "正在自动重试" : "正在处理"}</strong><span>{queued ? (queueStatus?.jobsAhead ? `前方还有 ${queueStatus.jobsAhead} 个任务 · 当前排在第 ${queueStatus.queuePosition} 位` : "前方无任务，即将自动开始") : retrying ? latestStatus.label : "完成前持续保留，可随时引导"}</span>{queued && activeJobId && onSkipQueue && <button type="button" className="activity-skip-queue" disabled={skipQueueBusy} onClick={() => onSkipQueue(activeJobId)}><Zap size={13} /><span>跳过排队直接执行</span></button>}</div>
@@ -3716,7 +3748,7 @@ function ProcessPanel({ activities, startedAt: jobStartedAt, activeJobId, onSkip
     </ul></div>}
     <div className="process-section-title"><strong>工作记录</strong><span>{journal.length ? `${journal.length} 条 · 阶段反馈保留上限 5 条` : "实时更新"}</span></div>
     <div className="process-journal">{journal.length ? journal.map((activity, index) => isNarrativeActivity(activity)
-      ? <ProcessJournalNote activity={activity} key={activity.seq ?? `${activity.kind}-${index}`} />
+      ? <ProcessJournalNote kind={activity.kind} createdAt={activity.created_at} content={activity.detail ?? ""} key={activity.seq ?? `${activity.kind}-${index}`} />
       : <div className="activity-line" key={activity.seq ?? `${activity.label}-${index}`}>
           {activity.kind === "approval"
             ? activity.reviewStatus === "inProgress" ? <LoaderCircle className="spin" size={14} /> : activity.reviewStatus === "approved" ? <ShieldCheck size={14} /> : <ShieldAlert size={14} />
@@ -3725,17 +3757,17 @@ function ProcessPanel({ activities, startedAt: jobStartedAt, activeJobId, onSkip
             {activity.kind === "file" && activity.files?.length ? <small title={activity.files.join("、")}>{activity.files.map((file) => file.split(/[\\/]/).at(-1)).join("、")}</small> : null}
             {["search", "tool", "subagent"].includes(activity.kind ?? "") && activity.detail ? <small>{activity.detail}</small> : null}
             {activity.kind === "command" && activity.detail ? <details className="technical-detail"><summary>{activity.actionCount && activity.actionCount > 1 ? `查看 ${activity.actionCount} 个技术步骤` : "查看技术细节"}</summary><code>{activity.groupedDetails?.join("\n\n") || activity.detail}</code></details> : null}
-            {activity.kind === "approval" && activity.detail ? <details className={`approval-detail ${activity.reviewStatus ?? ""}`}><summary>查看审核内容</summary><div className="process-note-content"><ReactMarkdown {...markdownPlugins}>{normalizeMathDelimiters(activity.detail)}</ReactMarkdown></div></details> : null}
+            {activity.kind === "approval" && activity.detail ? <MarkdownDetails className={`approval-detail ${activity.reviewStatus ?? ""}`} summary="查看审核内容" bodyClassName="process-note-content" content={activity.detail} /> : null}
           </div>
         </div>) : <p className="process-journal-empty">正在建立执行方向…</p>}</div>
-    {startedAt && !queued && <div className="process-timer-row"><Timer size={13} />已用时 {formatElapsed(elapsedSeconds)}</div>}
+    {startedAt && !queued && <ProcessTimer startedAt={startedAt} />}
   </div>;
 }
 
-const ProcessJournalNote = memo(function ProcessJournalNote({ activity }: { activity: JobEvent }) {
+const ProcessJournalNote = memo(function ProcessJournalNote({ kind, createdAt, content }: { kind?: string; createdAt?: string; content: string }) {
   return <section className="process-journal-note">
-    <header><Bot size={14} /><strong>{activity.kind === "reasoning" ? "重要思路" : "阶段反馈"}</strong>{activity.created_at && <time dateTime={activity.created_at}>{formatActivityTime(activity.created_at)}</time>}</header>
-    <div className="process-note-content"><ReactMarkdown {...markdownPlugins}>{normalizeMathDelimiters(activity.detail ?? "")}</ReactMarkdown></div>
+    <header><Bot size={14} /><strong>{kind === "reasoning" ? "重要思路" : "阶段反馈"}</strong>{createdAt && <time dateTime={createdAt}>{formatActivityTime(createdAt)}</time>}</header>
+    <ProgressMarkdown className="process-note-content" content={content} />
   </section>;
 });
 

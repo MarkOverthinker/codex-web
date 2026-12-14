@@ -106,8 +106,13 @@ browser folds those snapshots back into the single live journal entry for the
 same reasoning stream. Persisted steps also carry item-scoped ids so the
 completed reasoning panel merges by item part instead of relying on the first
 line of a still-growing step. Live journal normalization never mutates source
-events or earlier render results: memoized notes receive a new event object
-when text grows. The running view includes available step bodies as well as
+events or earlier render results. Memoized notes compare kind, timestamp and
+text rather than the freshly normalized event object. The elapsed clock
+updates its own row, pauses in hidden tabs and catches up from the original
+start time when visible again. Completed steps and approval disclosures keep
+their summaries in the DOM but mount Markdown only while expanded and visible
+inside the parent panel. Collapsing the parent releases the bodies without
+forgetting which steps were open. The running view includes available step bodies as well as
 summary text, removes duplicate text, and does not replace a longer snapshot
 with a shorter prefix. Identified reasoning items are not merged solely
 because their text matches. Only content supplied by the upstream event stream
