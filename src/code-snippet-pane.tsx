@@ -1,10 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { FileCode, LoaderCircle, TriangleAlert, X } from "lucide-react";
 import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
-import rehypeKatex from "rehype-katex";
-import rehypeHighlight from "rehype-highlight";
+import { markdownPlugins } from "./markdown-plugins";
 import { api, type CodeSnippetWindow } from "./api";
 import { isMarkdownSnippetPath, type FileLineRef } from "./code-snippet";
 import { CopyPathButton } from "./copy-path";
@@ -177,10 +174,7 @@ export function CodeSnippetPane({ conversationId, target, width, onResizeStart, 
       : !snippet
         ? <div className="file-preview-loading"><LoaderCircle className="spin" size={20} /><span>{markdownPreview ? "正在加载 Markdown…" : "正在加载代码…"}</span></div>
         : markdownPreview && snippet.content !== undefined
-          ? <div className="file-preview-body"><div className="markdown file-preview-markdown"><ReactMarkdown
-              remarkPlugins={[remarkGfm, remarkMath]}
-              rehypePlugins={[[rehypeKatex, { throwOnError: false }], rehypeHighlight]}
-            >{normalizeMathDelimiters(snippet.content)}</ReactMarkdown></div></div>
+          ? <div className="file-preview-body"><div className="markdown file-preview-markdown"><ReactMarkdown {...markdownPlugins}>{normalizeMathDelimiters(snippet.content)}</ReactMarkdown></div></div>
         : <div className="code-snippet-scroll" ref={bodyRef} onScroll={handleScroll}>
             {snippet.start > 1 && <div className="code-snippet-more">{loadingMore === "above" ? <><LoaderCircle className="spin" size={13} /><span>正在加载上方代码…</span></> : <span>继续向上滚动加载更多</span>}</div>}
             <ol className="code-snippet-lines">

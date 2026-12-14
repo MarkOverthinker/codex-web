@@ -1,10 +1,7 @@
 import { MOBILE_MEDIA_QUERY, shouldSubmitOnEnter } from "./mobile-input";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
-import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
-import rehypeKatex from "rehype-katex";
-import rehypeHighlight from "rehype-highlight";
+import { markdownPlugins } from "./markdown-plugins";
 import { ArrowUp, ArrowUpRight, Bot, Copy, CornerUpLeft, GitFork, LoaderCircle, Plus, Quote, Square, X, Zap } from "lucide-react";
 import {
   api,
@@ -97,8 +94,7 @@ function SideMessage({ message, citationFiles, onOpenSourceReference }: { messag
     {message.source_reference && <SourceReferenceCard reference={message.source_reference} onOpen={message.source_reference.kind === "conversation-context" ? undefined : () => onOpenSourceReference(message.source_reference!)} />}
     {message.role === "assistant"
       ? <div className="side-chat-markdown"><ReactMarkdown
-          remarkPlugins={[remarkGfm, remarkMath]}
-          rehypePlugins={[[rehypeKatex, { throwOnError: false }], rehypeHighlight]}
+          {...markdownPlugins}
           urlTransform={defaultUrlTransform}
         >{sanitizeAgentMarkdown(message.content, citationFiles)}</ReactMarkdown></div>
       : message.content && <p>{message.content}</p>}

@@ -2,10 +2,7 @@ import { createContext, Fragment, memo, useCallback, useContext, useDeferredValu
 import { createPortal } from "react-dom";
 import { AutomationsPage } from "./automations-page";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
-import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
-import rehypeKatex from "rehype-katex";
-import rehypeHighlight from "rehype-highlight";
+import { markdownPlugins } from "./markdown-plugins";
 import {
   Archive, ArrowDown, ArrowUp, BarChart3, Bot, Brain, Check, ChevronDown, ChevronRight, CircleDashed, Code, Download, File as FileIcon, FileImage, FileText, FolderCog, FolderInput, FolderOpen, FolderTree,
   ChevronUp, GitFork, ListChecks,
@@ -3370,21 +3367,13 @@ type MessageCardProps = {
   forkEnabled: boolean;
 };
 
-/**
- * Markdown rendering dominates the cost of a message card, so keep it in a
- * memoized component with identity-stable inputs. Card shells re-render on
- * every activity flush; this skips the markdown re-parse unless the message
- * content, its files, the citation list, or the snippet opener really changed.
- */
-const MessageMarkdown = memo(function MessageMarkdown({ content, files, citationFiles, onOpenSnippet }: {
+const MessageMarkdown = memo(function MessageMarkdown({ content, files, onOpenSnippet }: {
   content: string;
   files: WorkFile[];
-  citationFiles: WorkFile[];
   onOpenSnippet: (target: FileLineRef) => void;
 }) {
   return <div className="markdown" data-agent-selectable="true"><ReactMarkdown
-    remarkPlugins={[remarkGfm, remarkMath]}
-    rehypePlugins={[[rehypeKatex, { throwOnError: false }], rehypeHighlight]}
+    {...markdownPlugins}
     urlTransform={(url) => isLocalMarkdownUrl(url) || url.toLowerCase().startsWith("codex-snippet:") ? url : defaultUrlTransform(url)}
     components={{ a: ({ href, children }) => {
       const snippet = parseCodexSnippetUrl(href) ?? parseSnippetHref(href, files);
@@ -3406,7 +3395,7 @@ const MessageMarkdown = memo(function MessageMarkdown({ content, files, citation
       if (snippet) return <button type="button" className="code-snippet-trigger" title={`${snippet.path}${snippet.line ? `:${snippet.line}` : ""}`} onClick={() => onOpenSnippet(snippet)}><Code size={12} />{children}</button>;
       return <code className={className}>{children}</code>;
     } }}
-  >{normalizeMathDelimiters(sanitizeAgentMarkdown(content, citationFiles))}</ReactMarkdown></div>;
+  >{normalizeMathDelimiters(content)}</ReactMarkdown></div>;
 });
 
 const MessageCard = memo(function MessageCard({ message, userInitials, chatFontSize, citationFiles, onPreview, onOpenSnippet, onOpenSourceReference, onEditMessage, onForkSideChat, forkSourceMessageId, forkEnabled }: MessageCardProps) {
@@ -3414,7 +3403,7 @@ const MessageCard = memo(function MessageCard({ message, userInitials, chatFontS
     <div className="message-avatar">{message.role === "assistant" ? <Zap size={15} /> : userInitials}</div>
     <div className="message-body">
       <div className="message-meta"><span className="message-name">{message.role === "assistant" ? "Codex Web" : "你"}</span><span className="message-meta-actions">{message.role === "user" && message.can_edit && <button type="button" className="message-edit-button" onClick={() => onEditMessage(message)} title="编辑并重发"><Pencil size={12} /><span>编辑并重发</span></button>}{message.role === "assistant" && forkSourceMessageId && <button type="button" className="message-fork-button" onClick={() => onForkSideChat(forkSourceMessageId)} disabled={!forkEnabled} title={forkEnabled ? "保留到此回答，Fork 到侧边聊天" : "请先完成当前任务和待发送任务"}><GitFork size={12} /><span>Fork 到这里</span></button>}<time dateTime={message.created_at} title={formatFullDateTime(message.created_at)}>{formatMessageDateTime(message.created_at)}</time></span></div>
-      {message.role === "assistant" ? <MessageMarkdown content={message.content} files={message.files} citationFiles={citationFiles} onOpenSnippet={onOpenSnippet} /> : <>
+      {message.role === "assistant" ? <MessageMarkdown content={sanitizeAgentMarkdown(message.content, citationFiles)} files={message.files} onOpenSnippet={onOpenSnippet} /> : <>
         {message.source_reference
           ? <div className="message-source-reference">
               <div className="message-source-reference-copy">
@@ -3508,7 +3497,7 @@ function CompletedReasoningPanel({ steps, durationSeconds }: { steps: ReasoningS
             <li key={step.id ?? `${step.title ?? index}-${index}`}>
               <details className={`reasoning-step${step.id?.startsWith("approval:") ? " approval-reasoning-step" : ""}`}>
                 <summary><span className="reasoning-step-index">{index + 1}</span><span className="reasoning-step-title">{step.title || "思考步骤"}</span><ChevronDown size={13} /></summary>
-                <div className="markdown reasoning-step-detail"><ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[[rehypeKatex, { throwOnError: false }], rehypeHighlight]}>{normalizeMathDelimiters(step.detail || step.title || "")}</ReactMarkdown></div>
+                <div className="markdown reasoning-step-detail"><ReactMarkdown {...markdownPlugins}>{normalizeMathDelimiters(step.detail || step.title || "")}</ReactMarkdown></div>
               </details>
             </li>
           ))}
@@ -3736,7 +3725,7 @@ function ProcessPanel({ activities, startedAt: jobStartedAt, activeJobId, onSkip
             {activity.kind === "file" && activity.files?.length ? <small title={activity.files.join("、")}>{activity.files.map((file) => file.split(/[\\/]/).at(-1)).join("、")}</small> : null}
             {["search", "tool", "subagent"].includes(activity.kind ?? "") && activity.detail ? <small>{activity.detail}</small> : null}
             {activity.kind === "command" && activity.detail ? <details className="technical-detail"><summary>{activity.actionCount && activity.actionCount > 1 ? `查看 ${activity.actionCount} 个技术步骤` : "查看技术细节"}</summary><code>{activity.groupedDetails?.join("\n\n") || activity.detail}</code></details> : null}
-            {activity.kind === "approval" && activity.detail ? <details className={`approval-detail ${activity.reviewStatus ?? ""}`}><summary>查看审核内容</summary><div className="process-note-content"><ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[[rehypeKatex, { throwOnError: false }], rehypeHighlight]}>{normalizeMathDelimiters(activity.detail)}</ReactMarkdown></div></details> : null}
+            {activity.kind === "approval" && activity.detail ? <details className={`approval-detail ${activity.reviewStatus ?? ""}`}><summary>查看审核内容</summary><div className="process-note-content"><ReactMarkdown {...markdownPlugins}>{normalizeMathDelimiters(activity.detail)}</ReactMarkdown></div></details> : null}
           </div>
         </div>) : <p className="process-journal-empty">正在建立执行方向…</p>}</div>
     {startedAt && !queued && <div className="process-timer-row"><Timer size={13} />已用时 {formatElapsed(elapsedSeconds)}</div>}
@@ -3746,7 +3735,7 @@ function ProcessPanel({ activities, startedAt: jobStartedAt, activeJobId, onSkip
 const ProcessJournalNote = memo(function ProcessJournalNote({ activity }: { activity: JobEvent }) {
   return <section className="process-journal-note">
     <header><Bot size={14} /><strong>{activity.kind === "reasoning" ? "重要思路" : "阶段反馈"}</strong>{activity.created_at && <time dateTime={activity.created_at}>{formatActivityTime(activity.created_at)}</time>}</header>
-    <div className="process-note-content"><ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[[rehypeKatex, { throwOnError: false }], rehypeHighlight]}>{normalizeMathDelimiters(activity.detail ?? "")}</ReactMarkdown></div>
+    <div className="process-note-content"><ReactMarkdown {...markdownPlugins}>{normalizeMathDelimiters(activity.detail ?? "")}</ReactMarkdown></div>
   </section>;
 });
 
@@ -3942,7 +3931,7 @@ function FilePreviewPane({ file, width, onResizeStart, onResizeKeyDown, onClose 
       <div className={`file-preview-body ${kind === "image" || kind === "pdf" ? "fit" : ""}`}>
         {kind === "image" && <img className="file-preview-image" src={source} alt={file.original_name} />}
         {kind === "pdf" && <iframe className="file-preview-frame" src={source} title={file.original_name} />}
-        {kind === "markdown" && (error ? <FilePreviewError error={error} /> : text === null ? <FilePreviewLoading /> : <div className="markdown file-preview-markdown"><ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[[rehypeKatex, { throwOnError: false }], rehypeHighlight]}>{normalizeMathDelimiters(text)}</ReactMarkdown></div>)}
+        {kind === "markdown" && (error ? <FilePreviewError error={error} /> : text === null ? <FilePreviewLoading /> : <div className="markdown file-preview-markdown"><ReactMarkdown {...markdownPlugins}>{normalizeMathDelimiters(text)}</ReactMarkdown></div>)}
         {kind === "text" && (error ? <FilePreviewError error={error} /> : text === null ? <FilePreviewLoading /> : <pre className="file-preview-plain">{text}</pre>)}
         {!kind && <FilePreviewError error="该文件格式暂不支持页内预览，请下载后查看。" />}
       </div>

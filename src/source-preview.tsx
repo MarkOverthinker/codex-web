@@ -2,10 +2,7 @@ import { useMemo } from "react";
 import { common, createLowlight } from "lowlight";
 import kotlin from "highlight.js/lib/languages/kotlin";
 import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
-import rehypeKatex from "rehype-katex";
-import rehypeHighlight from "rehype-highlight";
+import { markdownPlugins } from "./markdown-plugins.js";
 import { normalizeMathDelimiters } from "./markdown-math.js";
 
 const highlighter = createLowlight(common);
@@ -47,6 +44,6 @@ export function SourcePreview({ content, filename }: { content: string; filename
 }
 
 export function RenderedPreview({ content, filename, source = false }: { content: string; filename: string; source?: boolean }) {
-  if (!source && /\.(md|markdown)$/i.test(filename)) return <div className="markdown repository-markdown">{content.length > 256 * 1024 && <p className="review-notice">文档较长，仅渲染前 256K 字符；下载可查看完整内容。</p>}<ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[[rehypeKatex, { throwOnError: false }], rehypeHighlight]} components={{ img: ({ alt }) => <span className="repository-image-placeholder">图片：{alt || "外部图片不自动加载"}</span>, a: ({ children, href }) => <a href={href} target="_blank" rel="noreferrer noopener">{children}</a> }}>{normalizeMathDelimiters(content.slice(0, 256 * 1024))}</ReactMarkdown></div>;
+  if (!source && /\.(md|markdown)$/i.test(filename)) return <div className="markdown repository-markdown">{content.length > 256 * 1024 && <p className="review-notice">文档较长，仅渲染前 256K 字符；下载可查看完整内容。</p>}<ReactMarkdown {...markdownPlugins} components={{ img: ({ alt }) => <span className="repository-image-placeholder">图片：{alt || "外部图片不自动加载"}</span>, a: ({ children, href }) => <a href={href} target="_blank" rel="noreferrer noopener">{children}</a> }}>{normalizeMathDelimiters(content.slice(0, 256 * 1024))}</ReactMarkdown></div>;
   return <SourcePreview content={content} filename={filename} />;
 }

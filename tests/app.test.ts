@@ -1829,8 +1829,7 @@ test("output files are maintained in conversation details and preview on demand"
   assert.match(appSource, /className="chat-output-chip-wrap"/);
   assert.match(appSource, /className="unavailable-file-path"/);
   assert.match(appSource, /onPreview=\{onPreview\}/);
-  assert.match(appSource, /ReactMarkdown remarkPlugins=\{\[remarkGfm, remarkMath\]\}/);
-  assert.match(appSource, /rehypePlugins=\{\[\[rehypeKatex/);
+  assert.match(appSource, /file-preview-markdown"><ReactMarkdown \{\.\.\.markdownPlugins\}/);
   assert.ok(appSource.indexOf('<main className="workspace"') < appSource.indexOf("<FilePreviewPane"));
   assert.match(styles, /\.file-preview-pane \{/);
   assert.match(styles, /\.file-preview-pane \{[^}]*border-left:/);

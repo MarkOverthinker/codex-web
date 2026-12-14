@@ -3,22 +3,27 @@ import test from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
-import rehypeKatex from "rehype-katex";
-import rehypeHighlight from "rehype-highlight";
+import { markdownPlugins } from "../src/markdown-plugins";
 import { normalizeMathDelimiters } from "../src/markdown-math";
 
 function renderMarkdown(markdown: string): string {
   return renderToStaticMarkup(React.createElement(
     ReactMarkdown,
-    {
-      remarkPlugins: [remarkGfm, remarkMath],
-      rehypePlugins: [[rehypeKatex, { throwOnError: false }], rehypeHighlight],
-    },
+    markdownPlugins,
     normalizeMathDelimiters(markdown),
   ));
 }
+
+test("repeated Markdown renders share the highlighter without sharing document contents", () => {
+  const attach = markdownPlugins.rehypePlugins.at(-1);
+  assert.ok(typeof attach === "function");
+  assert.equal(attach(), attach());
+  const first = renderMarkdown("```js\n/* unfinished\n```");
+  assert.match(first, /hljs-comment/);
+  const next = renderMarkdown("```js\nconst number = 42;\n```");
+  assert.match(next, /hljs-keyword/);
+  assert.doesNotMatch(next, /unfinished|hljs-comment/);
+});
 
 test("LaTeX math renders with KaTeX and malformed formulas stay readable", () => {
   const inline = renderMarkdown("勾股定理 $a^2+b^2=c^2$。");

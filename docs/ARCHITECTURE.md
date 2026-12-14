@@ -137,7 +137,12 @@ than 10px before the press completes cancels it and lets the scroll proceed.
 Only a press that actually crosses another row persists the new order.
 
 Markdown rendering uses GFM, KaTeX for math, and static highlight.js token
-styling for fenced code blocks. Math accepts `$...$`/`$$...$$` as well as
+styling for fenced code blocks. Chat, side chat, snippets and previews share
+one lazily initialized highlighting transformer, not rendered documents or
+syntax trees. Each message resolves citations before its memoized Markdown
+boundary so additional history or output files invalidate the parser only
+when the resulting text or the message's own attachments change.
+Math accepts `$...$`/`$$...$$` as well as
 LaTeX `\(...\)`/`\[...\]` and bare `[`/`]` display-math lines, which are
 normalized to the `$`/`$$` forms before rendering; malformed math falls back
 to readable text instead of breaking the message.
