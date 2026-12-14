@@ -75,13 +75,15 @@ The browser keeps the long-running task view responsive by batching SSE
 progress events into short render frames and by memoizing the message list,
 individual Markdown messages, and conversation rows. Conversation polling
 compares list fields before replacing state, search uses a deferred value, and
-off-screen sidebar rows and user message cards use `content-visibility` so
-idle tasks do not repaint the whole sidebar on every progress event and long
-chat threads stay cheap to scroll on slower devices. Assistant replies stay
-fully laid out: their real height can be far larger than the 320px off-screen
-placeholder, and reserving less than the real height collapses `scrollHeight`
-and makes the browser clamp the viewport back to an earlier message while
-scrolling toward the top of a reply. Assistant file lists use a stable
+off-screen sidebar rows use `content-visibility`. In the paginated chat, both
+prompts and replies keep their real heights. An off-screen estimate can be
+too large for short prompts or too small for long replies. Replacing it while
+scrolling forces layout and can shift the reading position or scrollbar.
+Keeping real heights also stabilizes scroll restoration after prepending a
+page of older messages. A single resize observer on the scroll viewport
+keeps the latest message in view when the header wraps or the window changes
+size, but does nothing when the reader has scrolled up.
+Assistant file lists use a stable
 Markdown-first partition and render only the first three cards until explicitly
 expanded, which bounds the default height of turns with many deliverables.
 Expanded lists render in batches of 24 and use browser content visibility and

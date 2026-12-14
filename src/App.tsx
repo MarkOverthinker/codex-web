@@ -1083,16 +1083,24 @@ function Workspace({ session, onLogout, onSessionChange, themePreference, onThem
     lastScrollTopRef.current = messages.scrollTop;
     autoFollowRef.current = false;
   }, [detail?.messages.length]);
+  const followLatest = useCallback(() => {
+    const messages = messagesRef.current;
+    if (!messages || !autoFollowRef.current) return;
+    messages.scrollTop = messages.scrollHeight;
+    lastScrollTopRef.current = messages.scrollTop;
+  }, []);
+  useEffect(() => {
+    const messages = messagesRef.current;
+    if (!messages || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(followLatest);
+    observer.observe(messages);
+    return () => observer.disconnect();
+  }, [detail?.conversation.id, followLatest]);
   useEffect(() => {
     if (!autoFollowRef.current) return;
-    const frame = window.requestAnimationFrame(() => {
-      const messages = messagesRef.current;
-      if (!messages || !autoFollowRef.current) return;
-      messages.scrollTop = messages.scrollHeight;
-      lastScrollTopRef.current = messages.scrollTop;
-    });
+    const frame = window.requestAnimationFrame(followLatest);
     return () => window.cancelAnimationFrame(frame);
-  }, [detail?.messages.length, activities, sending]);
+  }, [detail?.messages.length, activities, sending, followLatest]);
 
   const loadOlderMessages = useCallback(async () => {
     const current = detailRef.current;

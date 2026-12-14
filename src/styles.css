@@ -589,17 +589,6 @@ body.resizing-pane * { cursor: col-resize !important; user-select: none !importa
   gap: 12px;
   margin-bottom: 26px;
 }
-.message.user {
-  /* Keep offscreen user messages out of layout and paint while scrolling a
-     long thread. User messages are short and size-predictable, so the
-     remembered size keeps the scrollbar stable. Assistant replies can be
-     thousands of pixels tall; skipping them with a 320px placeholder makes
-     scrollHeight under-report their real height, and the browser clamps
-     scrollTop when they are laid out, flinging the viewport to the previous
-     message. */
-  content-visibility: auto;
-  contain-intrinsic-size: auto 320px;
-}
 .message-highlight { animation: message-source-pulse 2.2s ease-out; }
 @keyframes message-source-pulse {
   0%, 55% { box-shadow: 0 0 0 2px rgba(72, 85, 156, .32); }

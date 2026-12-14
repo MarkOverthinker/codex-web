@@ -663,11 +663,9 @@ test("provider model submenu stays above the viewport bottom", () => {
   assert.match(styles, /\.model-provider-submenu \{ left: 0; bottom: -6px;/);
 });
 
-test("offscreen user messages stay out of scroll painting", () => {
+test("chat scrolling uses real heights for both prompts and replies", () => {
   const styles = fs.readFileSync(path.join(process.cwd(), "src", "styles.css"), "utf8");
-  assert.match(styles, /\.message\.user \{[^}]*content-visibility: auto;[^}]*contain-intrinsic-size: auto 320px;/);
-  const baseMessage = styles.match(/\.message \{[^}]*\}/)?.[0] ?? "";
-  assert.doesNotMatch(baseMessage, /content-visibility/);
+  assert.doesNotMatch(styles, /\.message(?:\.(?:user|assistant))?\s*\{[^}]*(?:content-visibility:\s*auto|contain-intrinsic-size:)/);
 });
 
 test("rollout capacity warning uses a 500 MiB threshold and readable binary units", () => {
