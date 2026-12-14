@@ -275,6 +275,8 @@ export type ConversationDetail = {
 export type MessagePage = { hasMore: boolean; nextCursor: string | null };
 export type ConversationMessagesPage = { messages: Message[]; messagePage: MessagePage };
 export type CodeSnippetWindow = {
+  outputFileId?: string;
+  markdownDigest?: string;
   path: string;
   originalName: string;
   totalLines: number;
@@ -498,6 +500,9 @@ export const api = {
     { signal },
   ),
   createFileShare: (id: string) => request<{ url: string; expiresAt: string }>(`/files/${id}/share`, { method: "POST" }),
+  shareMarkdown: (id: string, path: string, digest: string) => request<{ url: string; expiresAt: string }>(
+    `/conversations/${id}/code-snippet/share`, { method: "POST", body: JSON.stringify({ path, digest }) },
+  ),
   renameConversation: (id: string, title: string) => request<{ conversation: Conversation }>(`/conversations/${id}`, { method: "PATCH", body: JSON.stringify({ title }) }),
   markConversationSeen: (id: string) => request<{ conversation: Conversation }>(`/conversations/${id}/seen`, { method: "POST" }),
   deleteConversation: (id: string) => request<void>(`/conversations/${id}`, { method: "DELETE" }),

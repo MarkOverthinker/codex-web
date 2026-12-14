@@ -163,6 +163,11 @@ revalidated with `resolveInside`, traversal is rejected, and scrolling the
 preview lazily requests adjacent windows.
 Output files stay behind a collapsed, conditionally rendered list; opening a file loads only that file's preview and moves previewed files to the front of the list. Entering a task does not open a file preview automatically.
 
+Conversation Markdown previews download the displayed source and reuse the
+output share control. Registered outputs use their file ID. For other eligible
+Markdown documents, only an explicit share saves a digest-checked result;
+the link never follows subsequent edits to the workspace file.
+
 Local Codex CLI sessions can be imported into the web UI. The importer scans the executor's Codex Home (`sessions/` and `archived_sessions/`), reads each rollout's user turns and final agent replies, and creates a conversation whose `codex_thread_id` points at the existing thread. When a rollout records `turn_context.payload.turn_id`, that ID is stored on the corresponding imported user message so it can also be edited and resent. The rollout file stays the single source of truth: imported history is readable in the browser and later web turns resume the same thread; deleting the imported conversation removes the underlying rollout files just like any other conversation.
 
 Usage accounting has two inputs. Completed Web turns write authoritative rows

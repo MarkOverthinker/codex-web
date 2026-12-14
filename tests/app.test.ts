@@ -1885,6 +1885,7 @@ test("message list offers previous/next user message jump controls", () => {
 });
 
 test("output previews expose temporary unauthenticated share links", () => {
+  const actions = fs.readFileSync(path.join(process.cwd(), "src", "preview-actions.tsx"), "utf8");
   const appSource = fs.readFileSync(path.join(process.cwd(), "src", "App.tsx"), "utf8");
   const apiSource = fs.readFileSync(path.join(process.cwd(), "src", "api.ts"), "utf8");
   const shareSource = fs.readFileSync(path.join(process.cwd(), "server", "share-link.ts"), "utf8");
@@ -1892,10 +1893,10 @@ test("output previews expose temporary unauthenticated share links", () => {
   const viteSource = fs.readFileSync(path.join(process.cwd(), "vite.config.ts"), "utf8");
   assert.match(apiSource, /createFileShare: \(id: string\)/);
   assert.match(apiSource, /files\/\$\{id\}\/share/);
-  assert.match(appSource, /Share2/);
+  assert.match(actions, /Share2/);
   assert.match(appSource, /shareable = file\.kind === "output" && isBrowserPreviewable/);
   assert.match(appSource, /api\.createFileShare/);
-  assert.match(appSource, /复制分享链接/);
+  assert.match(actions, /复制分享链接/);
   assert.match(viteSource, /"\/codex-web\/share":/);
   assert.match(serverSource, /\/share\/:token\/download/);
   assert.match(serverSource, /renderShareMarkdown/);
@@ -2843,6 +2844,31 @@ test("code snippet API returns bounded line windows and rejects unsafe paths", a
   const registered = await agent.get(`${base}?path=${encodeURIComponent("a.py")}&line=1&before=0&after=0`).expect(200);
   assert.equal(registered.body.originalName, "a.py");
   assert.equal(registered.body.totalLines, 1);
+
+  const markdown = "# 测试文档\n\n仅分享预览时的版本。\n";
+  const report = path.join(workspace, "src/report.md");
+  fs.writeFileSync(report, markdown);
+  const preview = await agent.get(base).query({ path: "src/report.md", line: 1, full: 1 }).expect(200);
+  const input = { path: "src/report.md", digest: preview.body.markdownDigest };
+  const share = (params: typeof input) => agent.post(`${base}/share`).set("X-CSRF-Token", login.body.csrfToken).send(params);
+  await agent.post(`${base}/share`).send(input).expect(403);
+  const shared = await share(input).expect(200);
+  await share(input).expect(200);
+  const outputs = instance.db.listFiles(conversationId).filter((file) => file.kind === "output");
+  assert.equal(outputs.length, 1);
+  const output = await agent.get(base).query({ path: outputs[0].relative_path, line: 1, full: 1 }).expect(200);
+  assert.equal(output.body.outputFileId, outputs[0].id);
+  fs.writeFileSync(report, "# 更新后的版本");
+  await share(input).expect(409);
+  const publicPage = await request(instance.app).get(shared.body.url).expect(200);
+  assert.match(publicPage.text, /仅分享预览时的版本/);
+  const downloaded = await request(instance.app).get(`${shared.body.url}/download`).expect(200);
+  assert.equal(downloaded.text, markdown);
+  fs.writeFileSync(path.join(workspace, "uploads/report.md"), markdown);
+  fs.symlinkSync(report, path.join(workspace, "link.md"));
+  for (const blocked of ["src/demo.py", "uploads/report.md", "link.md", "../report.md"]) {
+    await share({ ...input, path: blocked }).expect(404);
+  }
 
   await agent.post(`/codex-web/api/conversations/${conversationId}/archive`).set("X-CSRF-Token", login.body.csrfToken).expect(200);
   await agent.get(`${base}?path=${encodeURIComponent("src/demo.py")}&line=50`).expect(200);

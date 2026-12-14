@@ -480,7 +480,9 @@ export function createApp(overrides: AppOverrides = {}) {
     return value.replace(/^\.\//, "").replace(/\/{2,}/g, "/") || null;
   }
 
-  function snippetTargetFor(conversation: ConversationRow, userId: string, rawPath: string): { absolute: string; displayPath: string; originalName?: string } | null {
+  type SnippetTarget = { absolute: string; displayPath: string; originalName?: string; file?: FileRow; root: string };
+
+  function snippetTargetFor(conversation: ConversationRow, userId: string, rawPath: string): SnippetTarget | null {
     const normalized = normalizeSnippetPath(rawPath);
     if (!normalized) return null;
     const folded = normalized.toLocaleLowerCase();
@@ -503,7 +505,7 @@ export function createApp(overrides: AppOverrides = {}) {
       try {
         const absolute = resolveInside(storageRoot, registered.relative_path);
         if (fs.existsSync(absolute) && fs.statSync(absolute).isFile()) {
-          return { absolute, displayPath: clientFile(registered).host_path, originalName: registered.original_name };
+          return { absolute, displayPath: clientFile(registered).host_path, originalName: registered.original_name, file: registered, root: storageRoot };
         }
       } catch { /* Fall through to the workspace lookup below. */ }
     }
@@ -512,10 +514,19 @@ export function createApp(overrides: AppOverrides = {}) {
     for (const { root } of roots) {
       try {
         const absolute = resolveInside(root, normalized);
-        if (fs.existsSync(absolute) && fs.statSync(absolute).isFile()) return { absolute, displayPath: normalized };
+        if (fs.existsSync(absolute) && fs.statSync(absolute).isFile()) return { absolute, displayPath: normalized, root };
       } catch { /* Path escapes this root; try the next one. */ }
     }
     return null;
+  }
+
+  function canSnapshotMarkdown(target: SnippetTarget): boolean {
+    if (target.file || !/\.(md|markdown)$/i.test(target.absolute)) return false;
+    const relative = path.relative(target.root, target.absolute);
+    if (relative.split(path.sep).some((part) => part.startsWith(".") || part.toLowerCase() === "uploads")) return false;
+    try {
+      return fs.realpathSync(target.absolute) === path.join(fs.realpathSync(target.root), relative);
+    } catch { return false; }
   }
 
   function parseStoredSourceReference(value: string | null | undefined) {
@@ -2414,6 +2425,8 @@ export function createApp(overrides: AppOverrides = {}) {
     const totalLines = lines.length;
     if (full) {
       return res.json({
+        outputFileId: target.file?.kind === "output" && isSharePreviewable(target.file) ? target.file.id : undefined,
+        markdownDigest: canSnapshotMarkdown(target) ? crypto.createHash("sha256").update(content).digest("hex") : undefined,
         path: target.displayPath,
         originalName: target.originalName ?? path.basename(target.absolute),
         totalLines,
@@ -3142,18 +3155,52 @@ export function createApp(overrides: AppOverrides = {}) {
     return res.sendFile(path.basename(absolute), { root: path.dirname(absolute) });
   });
 
+  function shareLink(fileId: string) {
+    const expires = Math.floor(Date.now() / 1000) + SHARE_LIFETIME_SECONDS;
+    const token = createShareToken(config.sessionSecret, fileId, expires);
+    return { url: `${config.basePath.replace(/\/$/, "")}/share/${token}`, expiresAt: new Date(expires * 1000).toISOString() };
+  }
+
+  api.post("/conversations/:id/code-snippet/share", (req, res) => {
+    const session = res.locals.session as SessionRow;
+    const conversation = db.getConversationForUser(String(req.params.id), session.user_id);
+    if (!conversation) return res.status(404).json({ error: "会话不存在。" });
+    const input = z.object({ path: z.string().min(1), digest: z.string().regex(/^[a-f0-9]{64}$/) }).safeParse(req.body);
+    if (!input.success) return res.status(400).json({ error: "缺少有效的 Markdown 预览。" });
+    const target = snippetTargetFor(conversation, session.user_id, input.data.path);
+    if (!target || !canSnapshotMarkdown(target)) return res.status(404).json({ error: "文件不存在或不支持分享。" });
+    const stat = fs.statSync(target.absolute);
+    if (stat.size > CODE_SNIPPET_MAX_BYTES) return res.status(413).json({ error: "文件过大。" });
+    const content = fs.readFileSync(target.absolute);
+    if (content.includes(0) || crypto.createHash("sha256").update(content).digest("hex") !== input.data.digest) {
+      return res.status(409).json({ error: "文件已变化，请重新打开预览。" });
+    }
+    const name = path.basename(target.absolute);
+    const hash = crypto.createHash("sha256").update(JSON.stringify([conversation.id, name, input.data.digest])).digest("hex");
+    const id = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-${hash.slice(12, 16)}-${hash.slice(16, 20)}-${hash.slice(20, 32)}`;
+    if (!db.getFile(id)) {
+      const relativePath = path.posix.join("deliverables", id, name);
+      const absolute = resolveInside(config.dataRoot, relativePath);
+      fs.mkdirSync(path.dirname(absolute), { recursive: true });
+      fs.writeFileSync(absolute, content, { flag: "wx", mode: 0o600 });
+      try {
+        db.addFile({ id, conversation_id: conversation.id, message_id: null, original_name: name,
+          relative_path: relativePath, mime_type: "text/markdown", size: content.length, kind: "output", created_at: new Date().toISOString() });
+      } catch (error) {
+        removePersistedDeliverable(config.dataRoot, relativePath);
+        throw error;
+      }
+    }
+    return res.json(shareLink(id));
+  });
+
   api.post("/files/:id/share", (req, res) => {
     const session = res.locals.session as SessionRow;
     const file = db.getFileForUser(String(req.params.id), session.user_id);
     if (!file || file.kind !== "output") return res.status(404).json({ error: "文件不存在。" });
     if (!isSharePreviewable(file)) return res.status(400).json({ error: "该文件类型不支持分享预览。" });
     if (!fileAbsolutePath(file, session.user_id)) return res.status(404).json({ error: "文件已不存在。" });
-    const expires = Math.floor(Date.now() / 1000) + SHARE_LIFETIME_SECONDS;
-    const token = createShareToken(config.sessionSecret, file.id, expires);
-    return res.json({
-      url: `${config.basePath.replace(/\/$/, "")}/share/${token}`,
-      expiresAt: new Date(expires * 1000).toISOString(),
-    });
+    return res.json(shareLink(file.id));
   });
 
   const automations = new Automations(db, {

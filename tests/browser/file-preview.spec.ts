@@ -1,5 +1,33 @@
 import { expect, test } from "@playwright/test";
 import { setup } from "./fixtures";
+import { readFile } from "node:fs/promises";
+
+for (const registered of [true, false]) {
+  test(`conversation Markdown supports share and original download (${registered ? "output" : "workspace"})`, async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    const errors = await setup(page, false, false, { assistantContent: "检查结果：[查看文档](docs/report.md)" });
+    const content = "# 数据检查\n\n**正文**\n";
+    await page.route("**/api/conversations/mobile-demo/code-snippet?**", (route) => route.fulfill({ json: {
+      path: "docs/report.md", originalName: "report.md", content, lines: [], start: 1, end: 3, totalLines: 3, line: 1,
+      ...(registered ? { outputFileId: "report" } : { markdownDigest: "a".repeat(64) }),
+    } }));
+    const endpoint = registered ? "**/api/files/report/share" : "**/api/conversations/mobile-demo/code-snippet/share";
+    await page.route(endpoint, (route) => route.fulfill({ json: { url: "/codex-web/share/demo" } }));
+    await page.getByRole("button", { name: "查看文档" }).click();
+    const pane = page.locator(".code-snippet-pane");
+    await expect(pane.locator("h1")).toHaveText("数据检查");
+    const copy = pane.getByRole("button", { name: "复制分享链接" });
+    await copy.click();
+    await expect(copy).toHaveAttribute("title", /已复制/);
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(new URL("/codex-web/share/demo", page.url()).href);
+    const download = page.waitForEvent("download");
+    await pane.getByTitle("下载", { exact: true }).click();
+    const file = await download;
+    expect(file.suggestedFilename()).toBe("report.md");
+    expect(await readFile(await file.path(), "utf8")).toBe(content);
+    expect(errors).toEqual([]);
+  });
+}
 
 test("new output files resolve citations without remounting unrelated message links", async ({ page }) => {
   const response = page.waitForResponse((reply) => reply.url().endsWith("/api/conversations/mobile-demo"));

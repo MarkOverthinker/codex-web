@@ -5,6 +5,7 @@ import { markdownPlugins } from "./markdown-plugins";
 import { api, type CodeSnippetWindow } from "./api";
 import { isMarkdownSnippetPath, type FileLineRef } from "./code-snippet";
 import { CopyPathButton } from "./copy-path";
+import { PreviewActions } from "./preview-actions";
 import { normalizeMathDelimiters } from "./markdown-math";
 
 const INITIAL_BEFORE = 80;
@@ -145,6 +146,8 @@ export function CodeSnippetPane({ conversationId, target, width, onResizeStart, 
 
   const title = snippet?.path ?? target.path;
   const fileName = snippet?.originalName ?? title.split(/[\\/]/).at(-1) ?? title;
+  const outputId = snippet?.outputFileId;
+  const digest = snippet?.markdownDigest;
   return <aside className="file-preview-pane code-snippet-pane" style={{ width }} aria-label={`${markdownPreview ? "Markdown 预览" : "代码预览"} ${title}${hasLine ? `:${target.line}` : ""}`}>
     <div
       className="file-preview-resizer"
@@ -166,6 +169,11 @@ export function CodeSnippetPane({ conversationId, target, width, onResizeStart, 
       </span>
       <span className="file-preview-actions">
         <CopyPathButton value={title} className="file-preview-copy" />
+        {markdownPreview && snippet?.content !== undefined && <PreviewActions
+          name={fileName}
+          download={{ markdown: snippet.content }}
+          share={outputId ? () => api.createFileShare(outputId) : digest ? () => api.shareMarkdown(conversationId, target.path, digest) : undefined}
+        />}
         <button type="button" className="icon-button" aria-label="关闭" autoFocus onClick={onClose}><X size={18} /></button>
       </span>
     </header>

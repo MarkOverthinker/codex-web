@@ -34,8 +34,10 @@
   or move operations.
 - Output preview share links are HMAC-signed, expire after 7 days, and work
   without login. They are minted only for previewable files with `kind=output`;
-  uploads and other files can never be shared, and the public routes expose
-  only the preview content, not arbitrary paths or download endpoints.
+  uploads cannot be shared. Sharing an unregistered Markdown document from
+  a conversation preview explicitly saves the digest-checked version as a
+  result. The result persists after link expiry, like other outputs. Public
+  previews and downloads use only the signed result ID, never a source path.
 - The container is not a complete security boundary for hostile workloads. Its Codex sandbox requires relaxed seccomp/AppArmor settings for user namespaces.
 - The container keeps `CHOWN`, `FOWNER`, and `DAC_OVERRIDE` in addition to
   `SETUID`/`SETGID`/`KILL` because startup must migrate tenant volume
