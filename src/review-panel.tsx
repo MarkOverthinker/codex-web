@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties } from "react";
 import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, ChevronRight, File, FileDiff, Folder, FolderTree, GitBranch, GitCommitHorizontal, Globe, LoaderCircle, Maximize2, Minimize2, RefreshCw, Search, SquareTerminal, X } from "lucide-react";
 import { api } from "./api.js";
+import { useGitFlyout } from "./use-git-flyout.js";
 import type { GitReview, ReviewFile, ReviewScope } from "./git-review.js";
 import { FileExplorerPane } from "./file-explorer-pane.js";
 import { changeTree, diffLines, repositoryActionPrompt, reviewTotals, type ChangeTree, type RepositoryAction, type RepositoryTab } from "./repository-model.js";
@@ -18,6 +19,7 @@ export function ReviewButton({ conversationId, revision, open, onOpen }: { conve
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const details = useRef<HTMLDetailsElement>(null);
+  const [flyoutOpen, setFlyoutOpen] = useGitFlyout(open);
   useEffect(() => {
     const controller = new AbortController();
     setError("");
@@ -37,9 +39,9 @@ export function ReviewButton({ conversationId, revision, open, onOpen }: { conve
   return <div className="repository-tools">
     <button type="button" className="chat-tool-trigger" onClick={() => show("terminal")} aria-label="打开任务终端" title="打开任务终端"><SquareTerminal size={16} /><span>终端</span></button>
     <button type="button" className={`chat-tool-trigger ${open ? "active" : ""}`} onClick={() => show("changes")} aria-label="查看 Git 分支变更" title="打开仓库审查"><FileDiff size={16} /><span>变更{data ? ` ${data.files.length}` : ""}</span>{data && <ChangeCounts files={data.files} />}</button>
-    <details className="repository-environment" ref={details} onKeyDown={(event) => { if (event.key === "Escape" && details.current?.open) { event.preventDefault(); event.stopPropagation(); details.current.open = false; details.current.querySelector("summary")?.focus(); } }}>
+    <details className="repository-environment" ref={details} open={flyoutOpen} onToggle={(event) => setFlyoutOpen(event.currentTarget.open)} onKeyDown={(event) => { if (event.key === "Escape" && details.current?.open) { event.preventDefault(); event.stopPropagation(); details.current.open = false; details.current.querySelector("summary")?.focus(); } }}>
       <summary className="chat-tool-trigger" aria-label="环境信息"><GitBranch size={15} /><span>{data?.branch ?? "环境"}</span><ChevronDown size={12} /></summary>
-      <div className="repository-environment-card">
+      {flyoutOpen && <div className="repository-environment-card">
         <header><strong>环境信息</strong><button className="icon-button" type="button" aria-label="刷新环境信息" onClick={() => setRefresh((value) => value + 1)}><RefreshCw size={14} /></button></header>
         {error ? <p className="repository-muted" role="status">{error}</p> : !data ? <p role="status">正在读取环境…</p> : <>
           <button type="button" onClick={() => show("changes")}><FileDiff size={16} /><span>变更 <small>{data.files.length} 个文件</small></span><ChangeCounts files={data.files} /></button>
@@ -50,7 +52,7 @@ export function ReviewButton({ conversationId, revision, open, onOpen }: { conve
           <small className="repository-muted">远端状态来自本地跟踪引用，未自动 fetch。</small>
         </>}
         <footer><button type="button" onClick={() => show("files")}><FolderTree size={16} /><span>浏览全部文件</span><ChevronRight size={14} /></button>{data && <small title={data.root}>{data.root}</small>}</footer>
-      </div>
+      </div>}
     </details>
   </div>;
 }

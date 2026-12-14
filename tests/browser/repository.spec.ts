@@ -77,10 +77,12 @@ async function openReview(page: Page) {
 test("environment and change tree lead to highlighted diff and rendered document previews", async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 1000 });
   const errors = await workspace(page);
+  await expect(page.locator(".repository-environment-card, .repository-pane")).toHaveCount(0);
   await page.locator('summary[aria-label="环境信息"]').click();
   await expect(page.locator(".repository-environment-card")).toContainText("origin/feature/repository");
   await expect(page.locator(".repository-environment-card")).toContainText("4 个文件");
   await openReview(page);
+  await expect(page.locator(".repository-environment-card")).toHaveCount(0);
   const pane = page.locator(".repository-pane");
   expect(await page.locator(".workspace").evaluate((element) => element.scrollLeft)).toBe(0);
   await expect(pane.locator(".repository-code-line.add").first()).toBeVisible();
