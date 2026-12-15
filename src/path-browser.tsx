@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { memo, useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { ArrowUp, Check, FileText, Folder, FolderOpen, LoaderCircle, X } from "lucide-react";
 import { api, type HostPathEntry } from "./api";
@@ -14,6 +14,7 @@ export type PathBrowserRequest = {
 };
 
 const MAX_HOST_ATTACHMENTS = 12;
+const ROW_BATCH = 32;
 
 function formatEntrySize(size: number | null): string {
   if (size === null) return "";
@@ -22,54 +23,55 @@ function formatEntrySize(size: number | null): string {
   return `${(size / 1024 / 1024).toFixed(1)} MB`;
 }
 
-export function PathBrowserDialog({ request, onClose }: { request: PathBrowserRequest | null; onClose: () => void }) {
+export const PathBrowserDialog = memo(function PathBrowserDialog({ request, onClose }: { request: PathBrowserRequest; onClose: () => void }) {
   const [path, setPath] = useState("");
   const [parent, setParent] = useState<string | null>(null);
   const [entries, setEntries] = useState<HostPathEntry[]>([]);
-  const [pathInput, setPathInput] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [pathInput, setPathInput] = useState(request.initialPath ?? "");
+  const [loading, setLoading] = useState(true);
+  const [truncated, setTruncated] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(ROW_BATCH);
   const [error, setError] = useState("");
   const [selectedDir, setSelectedDir] = useState<string | null>(null);
   const [selectedFiles, setSelectedFiles] = useState<string[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (!request) return;
-    let cancelled = false;
-    setPath(""); setParent(null); setEntries([]); setPathInput(request.initialPath ?? ""); setError(""); setSelectedDir(null); setSelectedFiles([]); setLoading(true);
-    void api.browsePath(request.initialPath).then(({ listing }) => {
-      if (cancelled) return;
-      setPath(listing.path);
-      setParent(listing.parent);
-      setEntries(listing.entries);
-      setPathInput(listing.path);
-    }).catch((reason) => {
-      if (!cancelled) setError(reason instanceof Error ? reason.message : "无法浏览该目录。");
-    }).finally(() => {
-      if (!cancelled) setLoading(false);
-    });
-    const frame = window.requestAnimationFrame(() => inputRef.current?.select());
-    return () => {
-      cancelled = true;
-      window.cancelAnimationFrame(frame);
-    };
-  }, [request]);
-
-  if (!request) return null;
+  const controllerRef = useRef<AbortController | null>(null);
   const activeRequest = request;
-
-  async function navigate(target?: string) {
-    if (loading) return;
-    const requested = target ?? pathInput.trim();
-    if (!requested) return;
+  const load = useCallback(async (requested?: string) => {
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
     setLoading(true); setError(""); setSelectedDir(null); setSelectedFiles([]);
     try {
-      const { listing } = await api.browsePath(requested);
-      setPath(listing.path); setParent(listing.parent); setEntries(listing.entries); setPathInput(listing.path);
+      const { listing } = await api.browsePath(requested, request.mode, controller.signal);
+      if (controller.signal.aborted) return;
+      setPath(listing.path); setParent(listing.parent); setPathInput(listing.path);
+      setEntries(request.mode === "dir" ? listing.entries.filter((entry) => entry.type === "dir") : listing.entries);
+      setVisibleCount(ROW_BATCH);
+      setTruncated(listing.truncated);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "无法浏览该目录。");
+      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "无法浏览该目录。");
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
+  }, [request.mode]);
+
+  useEffect(() => {
+    void load(request.initialPath);
+    const frame = window.requestAnimationFrame(() => inputRef.current?.select());
+    return () => {
+      controllerRef.current?.abort();
+      window.cancelAnimationFrame(frame);
+    };
+  }, [request, load]);
+
+  function navigate(target?: string) {
+    const requested = target ?? pathInput.trim();
+    if (requested && !loading) void load(requested);
+  }
+
+  function revealMore() {
+    setVisibleCount((count) => Math.min(count + ROW_BATCH, entries.length));
   }
 
   function rowClick(entry: HostPathEntry) {
@@ -125,12 +127,15 @@ export function PathBrowserDialog({ request, onClose }: { request: PathBrowserRe
         </div>
       </div>
       {error && <div className="path-browser-error" role="alert">{error}</div>}
-      <div className="path-browser-list" aria-busy={loading}>
+      <div className="path-browser-list" aria-busy={loading} onScroll={(event) => {
+        const list = event.currentTarget;
+        if (!loading && visibleCount < entries.length && list.scrollHeight - list.clientHeight - list.scrollTop < 160) revealMore();
+      }}>
         {loading
           ? <div className="path-browser-loading"><LoaderCircle className="spin" size={20} />正在读取目录…</div>
           : entries.length === 0
-            ? <div className="path-browser-empty">空目录</div>
-            : entries.map((entry) => {
+            ? <div className="path-browser-empty">{request.mode === "dir" ? "没有可选的子目录" : "空目录"}</div>
+            : entries.slice(0, visibleCount).map((entry) => {
               const isDir = entry.type === "dir";
               const selected = activeRequest.mode === "dir" ? selectedDir === entry.path : selectedFiles.includes(entry.path);
               return <button key={entry.path} type="button" className={`path-browser-row ${selected ? "selected" : ""}`} onClick={() => rowClick(entry)} onDoubleClick={() => { if (isDir) void navigate(entry.path); }}>
@@ -140,6 +145,8 @@ export function PathBrowserDialog({ request, onClose }: { request: PathBrowserRe
                 {selected && <Check size={14} className="path-browser-row-check" />}
               </button>;
             })}
+        {!loading && visibleCount < entries.length && <button type="button" className="path-browser-cancel" onClick={revealMore}>显示更多（{visibleCount}/{entries.length}）</button>}
+        {!loading && truncated && <div className="path-browser-selection">仅列出前 {entries.length} 项，可输入绝对路径前往其他目录。</div>}
       </div>
       {activeRequest.mode === "files" && selectedFiles.length > 0 && <div className="path-browser-selection">已选择 {selectedFiles.length} 个文件</div>}
       <footer>
@@ -150,4 +157,4 @@ export function PathBrowserDialog({ request, onClose }: { request: PathBrowserRe
       </footer>
     </section>
   </div>, document.body);
-}
+});

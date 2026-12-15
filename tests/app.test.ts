@@ -550,7 +550,7 @@ test("host working directory picker exposes favorites, manual paths, and per-con
   assert.match(styles, /\.working-dir-manager \{/);
   assert.match(styles, /\.chat-working-dir \{/);
   assert.match(styles, /:root\[data-theme="dark"\] \.working-dir-manager/);
-  assert.match(apiSource, /browsePath: \(path\?: string\)/);
+  assert.match(apiSource, /browsePath: \(path\?: string,/);
   assert.match(apiSource, /addHostDraftFiles:/);
   assert.match(appSource, /PathBrowserDialog/);
   assert.match(appSource, /服务器文件/);
@@ -1179,7 +1179,7 @@ test("host working directory validation canonicalizes and rejects managed roots"
   assert.throws(() => resolveStoredWorkingDirInput("relative"), /绝对路径/);
 });
 
-test("host path browser lists readable directories and rejects managed roots", (context) => {
+test("host path browser lists readable directories and rejects managed roots", async (context) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "cww-host-path-browser-unit-test-"));
   const dataRoot = path.join(root, "data");
   const tenantRoot = path.join(root, "tenants");
@@ -1196,19 +1196,31 @@ test("host path browser lists readable directories and rejects managed roots", (
 
   const username = process.env.USER || process.env.LOGNAME || "root";
   const options = { dataRoot, tenantRoot, workspaceRoot, home, username };
-  const homeListing = listHostDirectory(undefined, options);
+  const homeListing = await listHostDirectory(undefined, options);
   assert.equal(homeListing.path, fs.realpathSync(home));
   assert.ok(homeListing.entries.some((entry) => entry.name === "project" && entry.type === "dir"));
 
-  const projectListing = listHostDirectory(project, options);
+  const projectListing = await listHostDirectory(project, options);
   assert.equal(projectListing.path, fs.realpathSync(project));
   assert.ok(projectListing.entries.some((entry) => entry.name === "notes.md" && entry.type === "file" && entry.size === Buffer.byteLength("# 输入\n")));
 
-  assert.throws(() => listHostDirectory("relative/path", options), /绝对路径/);
-  assert.throws(() => listHostDirectory(dataRoot, options), /租户或数据目录/);
-  assert.throws(() => listHostDirectory(tenantRoot, options), /租户或数据目录/);
-  assert.throws(() => listHostDirectory(workspaceRoot, options), /租户或数据目录/);
-  assert.throws(() => listHostDirectory(path.join(project, "notes.md"), options), /不是目录/);
+  await assert.rejects(listHostDirectory("relative/path", options), /绝对路径/);
+  await assert.rejects(listHostDirectory(dataRoot, options), /租户或数据目录/);
+  await assert.rejects(listHostDirectory(tenantRoot, options), /租户或数据目录/);
+  await assert.rejects(listHostDirectory(workspaceRoot, options), /租户或数据目录/);
+  await assert.rejects(listHostDirectory(path.join(project, "notes.md"), options), /不是目录/);
+  const onlyDirs = { ...options, directoriesOnly: true };
+  fs.mkdirSync(path.join(project, "nested"));
+  fs.symlinkSync(dataRoot, path.join(project, "private-link"), "dir");
+  fs.symlinkSync(home, path.join(project, "home-link"), "dir");
+  for (let index = 0; index < 1010; index++) fs.writeFileSync(path.join(project, `record-${index}`), "");
+  const listing = await listHostDirectory(project, onlyDirs);
+  assert.deepEqual(listing.entries.map((entry) => entry.name), ["home-link", "nested"]);
+  assert.equal(listing.truncated, false);
+  const allEntries = await listHostDirectory(project, options);
+  assert.equal(allEntries.entries.length, 1000);
+  assert.equal(allEntries.truncated, true);
+  await assert.rejects(listHostDirectory(project, { ...options, signal: AbortSignal.abort() }), { name: "AbortError" });
 
   assert.equal(resolveHostReadableFile(path.join(project, "notes.md"), options), fs.realpathSync(path.join(project, "notes.md")));
   assert.throws(() => resolveHostReadableFile(project, options), /普通文件/);
@@ -3255,6 +3267,8 @@ test("host mode exposes the path browser and attaches files selected by host pat
   const browsing = await agent.get(`/codex-web/api/path-browser?path=${encodeURIComponent(project)}`).expect(200);
   assert.equal(browsing.body.listing.path, fs.realpathSync(project));
   assert.ok(browsing.body.listing.entries.some((entry: { name: string; type: string }) => entry.name === "input.md" && entry.type === "file"));
+  const folders = await agent.get("/codex-web/api/path-browser").query({ path: project, mode: "dir" }).expect(200);
+  assert.ok(folders.body.listing.entries.every((entry: { type: string }) => entry.type === "dir"));
 
   await agent.get(`/codex-web/api/path-browser?path=${encodeURIComponent(path.join(root, "data"))}`).expect(400);
   await agent.get("/codex-web/api/path-browser?path=relative/path").expect(400);

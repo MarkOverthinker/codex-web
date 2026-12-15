@@ -418,9 +418,11 @@ export const api = {
   ),
   fileTreeFileUrl: (conversationId: string, rootId: FileTreeRoot["id"], filePath: string, download = false) =>
     `${BASE_PATH}/api/conversations/${conversationId}/file-tree/file?root=${encodeURIComponent(rootId)}&path=${encodeURIComponent(filePath)}${download ? "&download=1" : ""}`,
-  browsePath: (path?: string) => request<{ listing: HostDirectoryListing }>(
-    `/path-browser${path ? `?path=${encodeURIComponent(path)}` : ""}`,
-  ),
+  browsePath: (path?: string, mode: "dir" | "files" = "files", signal?: AbortSignal) => {
+    const query = new URLSearchParams({ mode });
+    if (path) query.set("path", path);
+    return request<{ listing: HostDirectoryListing }>(`/path-browser?${query}`, { signal });
+  },
   reloadStatus: () => request<ReloadStatus>("/reload-status"),
   updateFavoriteWorkingDir: (payload: { action: "add" | "remove" | "rename" | "move"; path?: string; label?: string; direction?: "up" | "down" }) =>
     request<{ settings: WorkingDirSettings }>("/working-dirs/favorites", { method: "PUT", body: JSON.stringify(payload) }),

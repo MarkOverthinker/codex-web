@@ -1,7 +1,8 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
+import { promisify } from "node:util";
 import { syncManagedSkills } from "./managed-skills.js";
 
 const LEGACY_WORKSPACE_AGENTS = `# Conversation workspace\n\n- Work only inside this conversation directory unless the user explicitly asks otherwise.\n- User uploads are in uploads/. Save only finished deliverables in outputs/.\n- Put intermediate files, extracted assets, caches, and temporary environments in .runtime/; the service deletes it after every turn.\n- Prefer replying in Chinese unless the user requests another language.\n- Never reveal credentials, authentication files, browser profiles, or unrelated local data.\n- When a task creates useful files, mention only the final filenames the user needs. Do not list process files.\n`;
@@ -357,60 +358,71 @@ export const MAX_HOST_BROWSE_ENTRIES = 1000;
  * outside the application's managed roots, and checked against the mapped
  * tenant user's read/execute permissions before any entry is returned.
  */
-export function listHostDirectory(raw: string | undefined, options: { dataRoot: string; tenantRoot: string; workspaceRoot?: string; home?: string; username?: string }): HostDirectoryListing {
+export async function listHostDirectory(raw: string | undefined, options: {
+  dataRoot: string; tenantRoot: string; workspaceRoot?: string; home?: string; username?: string;
+  directoriesOnly?: boolean; signal?: AbortSignal;
+}): Promise<HostDirectoryListing> {
   const input = raw && raw.trim() ? raw.trim() : options.home;
   if (!input) throw new Error("无法确定起始目录。");
   if (!path.isAbsolute(input)) throw new Error("请输入绝对路径。");
-  let canonical: string;
-  try {
-    canonical = fs.realpathSync(input);
-  } catch {
-    throw new Error("目录不存在或当前无法访问。");
-  }
-  let stat: fs.Stats;
-  try {
-    stat = fs.statSync(canonical);
-  } catch {
-    throw new Error("目录不存在或当前无法访问。");
-  }
+  options.signal?.throwIfAborted();
+  const canonical = await fs.promises.realpath(input).catch(() => null);
+  const stat = canonical && await fs.promises.stat(canonical).catch(() => null);
+  if (!canonical || !stat) throw new Error("目录不存在或当前无法访问。");
   if (!stat.isDirectory()) throw new Error("所选路径不是目录。");
-  if (isManagedHostPath(canonical, options)) throw new Error("不能浏览 Codex Web 自身的租户或数据目录。");
-  assertHostPathReadable(canonical, options.username, true);
-
-  let names: string[];
+  const roots = await Promise.all([options.dataRoot, options.tenantRoot, options.workspaceRoot]
+    .filter((root): root is string => Boolean(root))
+    .map((root) => fs.promises.realpath(root).catch(() => path.resolve(root))));
+  const managed = (target: string) => roots.some((root) => target === root || target.startsWith(`${root}${path.sep}`));
+  if (managed(canonical)) throw new Error("不能浏览 Codex Web 自身的租户或数据目录。");
   try {
-    names = fs.readdirSync(canonical);
+    if (process.platform !== "win32" && process.getuid?.() === 0) {
+      if (!options.username) throw new Error();
+      await promisify(execFile)("runuser", ["-u", options.username, "--", "sh", "-c", 'test -r "$1" && test -x "$1"', "sh", canonical], { signal: options.signal, timeout: 5000 });
+    } else {
+      await fs.promises.access(canonical, fs.constants.R_OK | fs.constants.X_OK);
+    }
   } catch {
+    throw new Error("当前系统用户无法访问该路径。");
+  }
+
+  const describe = async (item: fs.Dirent): Promise<HostPathEntry | null> => {
+    const absolute = path.join(canonical, item.name);
+    if (managed(absolute)) return null;
+    if (item.isDirectory()) return { name: item.name, path: absolute, type: "dir", size: null, mtime: null };
+    if (!item.isSymbolicLink() && !item.isFile()) return { name: item.name, path: absolute, type: "other", size: null, mtime: null };
+    try {
+      const target = item.isSymbolicLink() ? await fs.promises.realpath(absolute) : absolute;
+      if (managed(target)) return null;
+      const metadata = await fs.promises.lstat(target);
+      const type = metadata.isDirectory() ? "dir" : metadata.isFile() ? "file" : "link";
+      if (options.directoriesOnly && type !== "dir") return null;
+      return { name: item.name, path: absolute, type, size: metadata.size, mtime: metadata.mtime.toISOString() };
+    } catch { return null; }
+  };
+
+  const entries: HostPathEntry[] = [];
+  const batch: fs.Dirent[] = [];
+  async function flush() {
+    const results = await Promise.all(batch.splice(0).map(describe));
+    for (const entry of results) if (entry) entries.push(entry);
+  }
+  try {
+    const directory = await fs.promises.opendir(canonical, { bufferSize: 128 });
+    for await (const item of directory) {
+      options.signal?.throwIfAborted();
+      if (options.directoriesOnly && !item.isDirectory() && !item.isSymbolicLink()) continue;
+      batch.push(item);
+      if (batch.length >= 16 || entries.length + batch.length > MAX_HOST_BROWSE_ENTRIES) await flush();
+      if (entries.length > MAX_HOST_BROWSE_ENTRIES) break;
+    }
+    if (batch.length) await flush();
+  } catch {
+    options.signal?.throwIfAborted();
     throw new Error("无法读取该目录。");
   }
-  const truncated = names.length > MAX_HOST_BROWSE_ENTRIES;
-  const entries: HostPathEntry[] = [];
-  for (const name of names.slice(0, MAX_HOST_BROWSE_ENTRIES)) {
-    const absolute = path.join(canonical, name);
-    let type: HostPathEntryType = "other";
-    let size: number | null = null;
-    let mtime: string | null = null;
-    try {
-      const entryStat = fs.lstatSync(absolute);
-      if (entryStat.isSymbolicLink()) {
-        const target = fs.realpathSync(absolute);
-        const targetStat = fs.statSync(target);
-        if (isManagedHostPath(target, options)) continue;
-        type = targetStat.isDirectory() ? "dir" : targetStat.isFile() ? "file" : "link";
-        size = targetStat.size;
-        mtime = targetStat.mtime.toISOString();
-      } else if (entryStat.isDirectory()) {
-        type = "dir";
-      } else if (entryStat.isFile()) {
-        type = "file";
-        size = entryStat.size;
-        mtime = entryStat.mtime.toISOString();
-      }
-    } catch {
-      continue;
-    }
-    entries.push({ name, path: absolute, type, size, mtime });
-  }
+  const truncated = entries.length > MAX_HOST_BROWSE_ENTRIES;
+  if (truncated) entries.length = MAX_HOST_BROWSE_ENTRIES;
   entries.sort((left, right) => {
     const leftDir = left.type === "dir" ? 0 : 1;
     const rightDir = right.type === "dir" ? 0 : 1;

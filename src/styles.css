@@ -1417,9 +1417,8 @@ body.resizing-composer * { cursor: ns-resize !important; user-select: none !impo
   border: 1px solid rgba(57, 70, 137, .16);
   border-radius: 13px;
   color: #f5f6fb;
-  background: rgba(28, 31, 51, .98);
+  background: #1c1f33;
   box-shadow: 0 18px 42px rgba(5, 7, 18, .42), 0 3px 10px rgba(5, 7, 18, .24);
-  backdrop-filter: blur(14px);
 }
 .new-task-dir-heading { display: flex; align-items: center; gap: 7px; color: #c8ccdc; font-size: 11px; }
 .new-task-dir-heading svg { color: var(--amber); }
@@ -1507,7 +1506,7 @@ body.resizing-composer * { cursor: ns-resize !important; user-select: none !impo
 .working-dir-manager-footer { flex: 0 0 auto; min-height: 44px; display: flex; align-items: center; padding: 0 15px; border-top: 1px solid #e5e7ee; }
 .working-dir-manager-footer small { color: #8a8e9e; font-size: 10px; }
 
-.path-browser-backdrop { position: fixed; inset: 0; z-index: 97; display: grid; place-items: center; padding: 18px; background: rgba(15, 17, 32, .5); backdrop-filter: blur(3px); }
+.path-browser-backdrop { position: fixed; inset: 0; z-index: 97; display: grid; place-items: center; padding: 18px; background: rgba(15, 17, 32, .5); }
 .path-browser { width: min(680px, 100%); max-height: min(720px, calc(100dvh - 36px)); display: flex; flex-direction: column; overflow: hidden; border: 1px solid #dfe2ec; border-radius: 16px; color: var(--ink); background: var(--paper); box-shadow: 0 24px 70px rgba(15, 17, 32, .26); }
 .path-browser > header { min-height: 57px; display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; padding: 9px 12px 9px 17px; border-bottom: 1px solid #e5e7ee; }
 .path-browser > header > div { display: flex; align-items: center; gap: 9px; }

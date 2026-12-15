@@ -1553,25 +1553,32 @@ export function createApp(overrides: AppOverrides = {}) {
     return res.json({ settings: workingDirSettingsFor(session.user_id) });
   });
 
-  api.get("/path-browser", (req, res) => {
+  api.get("/path-browser", async (req, res) => {
     const session = res.locals.session as SessionRow;
     const host = requireHostWorkingTenant(session);
     if (!host) {
       return res.status(403).json({ error: "路径浏览仅支持已映射系统账户的 host 模式。" });
     }
     const raw = typeof req.query?.path === "string" ? req.query.path : undefined;
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    res.once("close", abort);
     try {
-      return res.json({
-        listing: listHostDirectory(raw, {
-          dataRoot: config.dataRoot,
-          tenantRoot: config.tenantRoot,
-          workspaceRoot: config.workspaceRoot,
-          home: host.home,
-          username: host.username,
-        }),
+      const listing = await listHostDirectory(raw, {
+        dataRoot: config.dataRoot,
+        tenantRoot: config.tenantRoot,
+        workspaceRoot: config.workspaceRoot,
+        home: host.home,
+        username: host.username,
+        directoriesOnly: req.query.mode === "dir",
+        signal: controller.signal,
       });
+      if (!controller.signal.aborted) return res.json({ listing });
     } catch (error) {
+      if (controller.signal.aborted) return;
       return res.status(400).json({ error: error instanceof Error ? error.message : "无法浏览该目录。" });
+    } finally {
+      res.off("close", abort);
     }
   });
 

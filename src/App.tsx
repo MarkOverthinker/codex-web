@@ -495,9 +495,9 @@ function Workspace({ session, onLogout, onSessionChange, themePreference, onThem
   const [columnWidthSaving, setColumnWidthSaving] = useState(false);
   const [workingDirSettings, setWorkingDirSettings] = useState<WorkingDirSettings | null>(null);
   const [taskCategorySettings, setTaskCategorySettings] = useState<TaskListCategorySettings | null>(null);
-  const [newTaskDirPanelOpen, setNewTaskDirPanelOpen] = useState(false);
   const [workingDirManagerOpen, setWorkingDirManagerOpen] = useState(false);
   const [pathBrowser, setPathBrowser] = useState<PathBrowserRequest | null>(null);
+  const closePathBrowser = useCallback(() => setPathBrowser(null), []);
   const [categoryManagerOpen, setCategoryManagerOpen] = useState(false);
   const [categorySaving, setCategorySaving] = useState(false);
   const [reloadNotice, setReloadNotice] = useState<{ kind: "waiting" | "building" | "restarting" | "success" | "error"; text: string } | null>(null);
@@ -529,7 +529,6 @@ function Workspace({ session, onLogout, onSessionChange, themePreference, onThem
   const [sideChatWidth, setSideChatWidth] = useState(() => readPaneWidth(SIDE_CHAT_WIDTH_KEY, SIDE_CHAT_WIDTH_DEFAULT, SIDE_CHAT_WIDTH_MIN, SIDE_CHAT_WIDTH_MAX));
   const [terminalWidth, setTerminalWidth] = useState(() => readPaneWidth(TERMINAL_WIDTH_KEY, TERMINAL_WIDTH_DEFAULT, TERMINAL_WIDTH_MIN, TERMINAL_WIDTH_MAX));
   const [fileExplorerWidth, setFileExplorerWidth] = useState(() => readPaneWidth(FILE_EXPLORER_WIDTH_KEY, FILE_EXPLORER_WIDTH_DEFAULT, FILE_EXPLORER_WIDTH_MIN, FILE_EXPLORER_WIDTH_MAX));
-  const [manualWorkingDir, setManualWorkingDir] = useState("");
   const [favoritePathInput, setFavoritePathInput] = useState("");
   const [favoriteLabelInput, setFavoriteLabelInput] = useState("");
   const [editingFavoriteLabel, setEditingFavoriteLabel] = useState<string | null>(null);
@@ -575,7 +574,6 @@ function Workspace({ session, onLogout, onSessionChange, themePreference, onThem
   const draftMutationGenerationRef = useRef(new Map<string, number>());
   const draftSaveTimerRef = useRef<number | null>(null);
   const draftSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
-  const newTaskDirPanelRef = useRef<HTMLDivElement>(null);
   const activityPendingRef = useRef<JobEvent[]>([]);
   const activityFlushTimerRef = useRef<number | null>(null);
   const currentConversationIdRef = useRef<string | null>(null);
@@ -972,14 +970,6 @@ function Workspace({ session, onLogout, onSessionChange, themePreference, onThem
     persistCategoryVisibleCounts(categoryVisibleCounts);
   }, [categoryVisibleCounts]);
   useEffect(() => {
-    if (!newTaskDirPanelOpen) return;
-    function closeFromOutside(event: PointerEvent) {
-      if (!newTaskDirPanelRef.current?.contains(event.target as Node)) setNewTaskDirPanelOpen(false);
-    }
-    window.addEventListener("pointerdown", closeFromOutside);
-    return () => window.removeEventListener("pointerdown", closeFromOutside);
-  }, [newTaskDirPanelOpen]);
-  useEffect(() => {
     autoFollowRef.current = true;
     lastScrollTopRef.current = 0;
     loadingOlderMessagesRef.current = false;
@@ -1277,7 +1267,6 @@ function Workspace({ session, onLogout, onSessionChange, themePreference, onThem
       setSandboxMode(result.agentSelection.sandbox ?? "workspace-write");
       showConversationInList(result.conversation);
       setSelectedId(result.conversation.id);
-      setNewTaskDirPanelOpen(false);
       void refreshList().catch(() => undefined);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "新建任务失败");
@@ -2761,10 +2750,8 @@ function Workspace({ session, onLogout, onSessionChange, themePreference, onThem
         <button className="icon-button mobile-only" onClick={() => setSidebarOpen(false)} aria-label="关闭"><X size={19} /></button>
       </div>
       {workingDirSettings?.enabled
-        ? <div className="new-task-wrap" ref={newTaskDirPanelRef}>
-            <button className="new-task" onClick={() => void newConversation()}><Plus size={17} />新建任务</button>
-            <button className="new-task-toggle" aria-label="选择工作目录" aria-expanded={newTaskDirPanelOpen} title="选择工作目录" onClick={() => setNewTaskDirPanelOpen((open) => !open)}><ChevronDown size={14} /></button>
-            {newTaskDirPanelOpen && <div className="new-task-dir-panel" role="dialog" aria-label="选择工作目录">
+        ? <NewTaskDirectoryMenu selectedId={selectedId} onCreate={() => void newConversation()}>
+            {({ manualWorkingDir, setManualWorkingDir, close }) => <div className="new-task-dir-panel" role="dialog" aria-label="选择工作目录">
               <div className="new-task-dir-heading"><FolderOpen size={15} /><strong>工作目录</strong></div>
               <div className="new-task-dir-options">
                 <button type="button" className="new-task-dir-option" onClick={() => void newConversation(null)}>
@@ -2788,12 +2775,12 @@ function Workspace({ session, onLogout, onSessionChange, themePreference, onThem
                 <button type="button" className="primary-button" disabled={!manualWorkingDir.trim() || workingDirSaving} onClick={() => void newConversation(manualWorkingDir.trim())}>创建</button>
               </div>
               <div className="new-task-dir-footer">
-                <button type="button" onClick={() => { setWorkingDirManagerOpen(true); setNewTaskDirPanelOpen(false); }}>管理收藏…</button>
+                <button type="button" onClick={() => { setWorkingDirManagerOpen(true); close(); }}>管理收藏…</button>
                 {workingDirSettings.defaultWorkingDir
                   && <small title={workingDirSettings.defaultWorkingDir}>默认：{workingDirSettings.favorites.find((favorite) => favorite.path === workingDirSettings.defaultWorkingDir)?.label ?? workingDirSettings.defaultWorkingDir}</small>}
               </div>
             </div>}
-          </div>
+          </NewTaskDirectoryMenu>
         : <button className="new-task" onClick={() => void newConversation()}><Plus size={17} />新建任务</button>}
       <button className="import-sessions-button" onClick={() => void openImportDialog()} title="导入本地 Codex 历史会话"><Download size={15} />导入历史会话</button>
       <button className="import-sessions-button" onClick={() => { setAutomationsOpen(true); setSidebarOpen(false); }}><Timer size={15} />自动任务</button>
@@ -3157,7 +3144,7 @@ function Workspace({ session, onLogout, onSessionChange, themePreference, onThem
       onChanged={() => void refreshPresetPrompts()}
     />
 
-    <PathBrowserDialog request={pathBrowser} onClose={() => setPathBrowser(null)} />
+    {pathBrowser && <PathBrowserDialog request={pathBrowser} onClose={closePathBrowser} />}
 
     <main className={`workspace ${currentDetail?.pendingPrompts.length ? "has-pending-queue" : ""}`} style={{ "--chat-column-width": `${chatColumnWidth}px` } as CSSProperties}>
       <header className="desktop-header"><div className="desktop-header-leading"><button ref={sidebarToggleRef} type="button" className="icon-button sidebar-toggle" aria-label={sidebarCollapsed ? "展开侧栏" : "隐藏侧栏"} aria-controls="primary-sidebar" aria-expanded={!sidebarCollapsed} title={sidebarCollapsed ? "展开侧栏" : "隐藏侧栏"} onClick={toggleDesktopSidebar}>{sidebarCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}</button><div className="desktop-header-copy"><span>CODEX WEB</span><strong>AI 工作台</strong></div></div></header>
@@ -3359,6 +3346,31 @@ const ConversationRow = memo(function ConversationRow({
     </div>
   </div>;
 }, conversationRowPropsEqual);
+
+function NewTaskDirectoryMenu({ selectedId, onCreate, children }: {
+  selectedId: string | null;
+  onCreate: () => void;
+  children: (controls: { manualWorkingDir: string; setManualWorkingDir: (path: string) => void; close: () => void }) => React.ReactNode;
+}) {
+  const root = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [manualWorkingDir, setManualWorkingDir] = useState("");
+  useEffect(() => setOpen(false), [selectedId]);
+  useEffect(() => {
+    if (!open) return;
+    function closeFromOutside(event: PointerEvent) {
+      const target = event.target;
+      if (target instanceof Element && !root.current?.contains(target) && !target.closest(".path-browser-backdrop")) setOpen(false);
+    }
+    window.addEventListener("pointerdown", closeFromOutside);
+    return () => window.removeEventListener("pointerdown", closeFromOutside);
+  }, [open]);
+  return <div className="new-task-wrap" ref={root}>
+    <button className="new-task" onClick={onCreate}><Plus size={17} />新建任务</button>
+    <button className="new-task-toggle" aria-label="选择工作目录" aria-expanded={open} title="选择工作目录" onClick={() => setOpen((current) => !current)}><ChevronDown size={14} /></button>
+    {open && children({ manualWorkingDir, setManualWorkingDir, close: () => setOpen(false) })}
+  </div>;
+}
 
 type AskAgentSelection = { text: string; messageId: string; left: number; top: number; below: boolean };
 

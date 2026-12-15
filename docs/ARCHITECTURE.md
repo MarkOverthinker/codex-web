@@ -28,7 +28,14 @@ for initial configuration/history migration and explicit history import.
 Provider generation, credential refresh, SQLite state and rollout deletion
 operate on independent Web copies. This separates application state; it does
 not change the host-mode Unix identity or grant a new filesystem security boundary.
-per-user favorites and a default directory are persisted in `user_settings`,
+The host path browser streams directory entries asynchronously. Directory
+selection requests `mode=dir` to skip regular files before the 1,000-result
+limit; the default attachment mode retains file sizes and timestamps.
+Metadata lookups run in batches of 16. The browser initially renders 32 rows,
+reveals more near the end or by button, and cancels requests on close.
+Opening the new-task directory menu and typing a path use local state.
+
+Per-user favorites and a default directory are persisted in `user_settings`,
 and each conversation stores its own `working_dir`. Uploads, outputs, and the
 temporary runtime area remain in the conversation's own workspace, and
 deliverable persistence is unchanged. Deleting a conversation never touches
